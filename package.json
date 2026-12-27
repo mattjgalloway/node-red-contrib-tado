@@ -1,12 +1,12 @@
 {
   "name": "node-red-contrib-tado",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "description": "Node-RED node to interface with Tado Smart Thermostats",
   "dependencies": {
-    "node-tado": "github:mattjgalloway/node-tado"
+    "node-tado-client": "1.1.1"
   },
   "engines": {
-    "node": ">=5.0.0"
+    "node": ">=22"
   },
   "repository": {
     "type": "git",
@@ -28,5 +28,8 @@
     "name": "Matt Galloway",
     "email": "matt@galloway.me.uk",
     "url": "www.galloway.me.uk"
+  },
+  "scripts": {
+    "test": "node --test test.js"
   }
 }

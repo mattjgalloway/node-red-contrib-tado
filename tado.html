@@ -1,25 +1,27 @@
 <script type="text/javascript">
   RED.nodes.registerType("tado-home", {
     category: "config",
-    defaults: {
-      username: { value: "", required: true },
-      password: { value: "", required: true },
-    },
-    label: function() {
-      return "Tado login: " + this.username;
-    },
+    defaults: { name: { value: "" } },
+    label: function() { return this.name || "Tado home"; },
+    oneditprepare: function() {
+      const id = this.id;
+      const link = $("#tado-pair");
+      if (!id) return;
+      $.getJSON("tado/" + encodeURIComponent(id) + "/pair").done(function(data) {
+        if (data.url && new URL(data.url).origin === "https://login.tado.com") {
+          link.attr("href", data.url).text("Authorize on Tado");
+        }
+      });
+    }
   });
 </script>
 
 <script type="text/x-red" data-template-name="tado-home">
     <div class="form-row">
-        <label for="node-config-input-username"><i class="fa fa-user"></i> Username</label>
-        <input type="text" id="node-config-input-username" />
+        <label for="node-config-input-name">Name</label>
+        <input type="text" id="node-config-input-name" />
     </div>
-    <div class="form-row">
-        <label for="node-config-input-password"><i class="fa fa-key"></i> Password</label>
-        <input type="text" id="node-config-input-password">
-    </div>
+    <a id="tado-pair" target="_blank" rel="noopener noreferrer">Deploy and reopen during pairing to authorize.</a>
 </script>
 
 <script type="text/javascript">
@@ -46,7 +48,7 @@
         <input type="text" id="node-input-home" />
     </div>
     <div class="form-row">
-        <label for="node-input-command"><i class="fa fa-terminal"></i> Path</label>
+        <label for="node-input-path"><i class="fa fa-terminal"></i> Path</label>
         <input type="text" id="node-input-path" />
     </div>
     <div class="form-row">

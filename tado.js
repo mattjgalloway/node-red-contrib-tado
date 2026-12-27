@@ -1,57 +1,87 @@
-var Tado = require('node-tado').default;
+'use strict';
+const { Tado } = require('node-tado-client');
+
+function apiPath(path) {
+    const relative = path.replace(/^\/(?!\/)/, '').replace(/^api\/v2\//, '');
+    if (!/^[a-zA-Z0-9_-]/.test(relative) || /[:\\#]|https|%2e|%2f|%5c|\.\./i.test(relative)) {
+        throw new Error('Expected a relative Tado path');
+    }
+    return '/api/v2/' + relative;
+}
 
 module.exports = function(RED) {
-
-    function TadoHome(n) {
-        RED.nodes.createNode(this, n);
-
-        this.username = n.username;
-        this.password = n.password;
-        this.client = new Tado();
-    }
-    RED.nodes.registerType("tado-home", TadoHome);
-
-    function TadoNode(n) {
-        RED.nodes.createNode(this, n);
-
-        var node = this;
-        node.home = RED.nodes.getNode(n.home);
-        node.interval = n.interval;
-        node.path = n.path;
-        node.timer = {};
-        
-        function fetchData() {
-            node.timer = setTimeout(fetchData, node.interval * 1000);
-
-            var client = node.home.client;
-            var first = client.token
-              ? new Promise(function(resolve, reject) { resolve(true) } )
-              : client.login(node.home.username, node.home.password);
-
-            first
-                .then(function(success) {
-                    return client.api(node.path);
-                })
-                .then(function(result) {
-                    var msg = {};
-                    msg.payload = result;
-                    node.send(msg);
-                    node.status({});
-                })
-                .catch(function(err) {
-                    node.error(JSON.stringify(err));
-                    node.status({ fill: "red", shape: "dot", text: "error" });
-                });
-        }
-
-        node.on("close", function(){
-            if (node.timer) {
-                clearTimeout(node.timer);
-            }
+    function TadoHome(config) {
+        RED.nodes.createNode(this, config);
+        const client = new Tado();
+        let login;
+        let closed = false;
+        this.on('close', () => {
+            closed = true;
+            this.pairing = null;
         });
 
-        fetchData();
-    }
-    RED.nodes.registerType("tado", TadoNode);
+        const authenticate = async () => {
+            const [verify, token] = await client.authenticate();
+            try {
+                if (!closed && verify) {
+                    const url = new URL(verify.verification_uri_complete);
+                    if (url.origin === 'https://login.tado.com') this.pairing = url.href;
+                }
+                await token;
+            } finally {
+                this.pairing = null;
+            }
+        };
 
+        this.read = async path => {
+            const url = apiPath(path);
+            login ||= authenticate().catch(err => {
+                login = null;
+                throw err;
+            });
+            await login;
+            if (closed) return;
+            try {
+                return await client.apiCall(url);
+            } catch (err) {
+                if (err.response?.status === 401 || err.constructor.name === 'InvalidRefreshToken') login = null;
+                throw err;
+            }
+        };
+    }
+    RED.nodes.registerType('tado-home', TadoHome);
+
+    RED.httpAdmin.get('/tado/:id/pair', RED.auth.needsPermission('flows.write'), (req, res) => {
+        const home = RED.nodes.getNode(req.params.id);
+        res.set?.('Cache-Control', 'no-store');
+        res.json({url: home?.pairing || null});
+    });
+
+    function TadoNode(config) {
+        RED.nodes.createNode(this, config);
+        const home = RED.nodes.getNode(config.home);
+        let timer;
+        let closed = false;
+        this.on('close', () => {
+            closed = true;
+            clearTimeout(timer);
+        });
+
+        const poll = async () => {
+            try {
+                this.status({fill:'yellow', shape:'ring', text:'connecting'});
+                const payload = await home.read(config.path);
+                if (closed) return;
+                this.send({payload});
+                this.status({});
+            } catch {
+                if (closed) return;
+                this.error('Tado request failed. Check the path and account authorization.');
+                this.status({fill:'red', shape:'dot', text:'error'});
+            }
+            if (!closed) timer = setTimeout(poll, (Number(config.interval) || 900) * 1000);
+        };
+        poll();
+    }
+    RED.nodes.registerType('tado', TadoNode);
 };
